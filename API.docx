@@ -1,0 +1,242 @@
+Perfect 👌 — since you’re working with **ASP.NET 4.5 (MVC or Web Forms)** + **jQuery + AJAX**, let’s build the IMMS integration specifically for that stack.
+
+We’ll go step-by-step with **front-end (jQuery)** and **back-end (.NET)** code so your flow works exactly as you described.
+
+---
+
+## ⚙️ Overall Goal
+
+✅ Get IMMS projects via API →
+✅ Display them in dropdown →
+✅ Show selected project details →
+✅ When user confirms, send selected IMMS project code + your APPEXS project ID to your DB via AJAX →
+✅ Save in SQL table.
+
+---
+
+## 🧠 Step 1: Frontend — Dropdown + jQuery AJAX Logic
+
+Here’s how you can set up your UI:
+
+```html
+<!-- First dropdown: project type -->
+<select id="ddlProjectType">
+  <option value="">Select Type</option>
+  <option value="Proposed">Proposed</option>
+  <option value="Sanctioned">Sanctioned</option>
+</select>
+
+<!-- Second dropdown: APPEXS Projects -->
+<select id="ddlAppexsProjects">
+  <option value="">Select APPEXS Project</option>
+</select>
+
+<!-- Third dropdown: IMMS Projects -->
+<select id="ddlImmsProjects">
+  <option value="">Select IMMS Project</option>
+</select>
+
+<!-- Read-only fields -->
+<input type="text" id="txtProjectId" readonly placeholder="Project ID" />
+<input type="text" id="txtStartDate" readonly placeholder="Start Date" />
+
+<!-- Link/Save button -->
+<button id="btnLinkProject">Link Project</button>
+```
+
+---
+
+## 🧩 Step 2: jQuery Script
+
+This script:
+
+* Loads IMMS projects from your backend (which in turn calls the IMMS API)
+* Populates the dropdown
+* Shows readonly fields
+* Sends selected project to save
+
+```javascript
+<script src="https://code.jquery.com/jquery-3.6.0.min.js"></script>
+
+<script>
+$(document).ready(function () {
+    var immsProjects = [];
+
+    // 1️⃣ Load IMMS Projects
+    function loadImmsProjects() {
+        $.ajax({
+            url: '/Project/GetImmsProjects', // Controller Action
+            type: 'GET',
+            success: function (data) {
+                immsProjects = data;
+                $('#ddlImmsProjects').empty().append('<option value="">Select IMMS Project</option>');
+                $.each(immsProjects, function (i, p) {
+                    $('#ddlImmsProjects').append(`<option value="${p.ProjectId}">${p.ProjectName} (${p.ProjectCode})</option>`);
+                });
+            },
+            error: function (err) {
+                alert('Failed to load IMMS projects.');
+                console.error(err);
+            }
+        });
+    }
+
+    // 2️⃣ On IMMS project select → fill readonly fields
+    $('#ddlImmsProjects').change(function () {
+        var selectedId = $(this).val();
+        var selected = immsProjects.find(p => p.ProjectId === selectedId);
+        if (selected) {
+            $('#txtProjectId').val(selected.ProjectId);
+            $('#txtStartDate').val(selected.StartDate);
+        }
+    });
+
+    // 3️⃣ On Link Button Click → save project code
+    $('#btnLinkProject').click(function () {
+        var appexsProjectId = $('#ddlAppexsProjects').val(); // selected local project
+        var selectedId = $('#ddlImmsProjects').val();
+        var selected = immsProjects.find(p => p.ProjectId === selectedId);
+
+        if (!appexsProjectId || !selected) {
+            alert('Please select both projects.');
+            return;
+        }
+
+        $.ajax({
+            url: '/Project/LinkProject',
+            type: 'POST',
+            data: {
+                appexsProjectId: appexsProjectId,
+                immsProjectCode: selected.ProjectCode
+            },
+            success: function (res) {
+                if (res.success)
+                    alert('Project linked successfully!');
+                else
+                    alert('Linking failed.');
+            },
+            error: function (err) {
+                console.error(err);
+                alert('Error occurred while linking project.');
+            }
+        });
+    });
+
+    // Load IMMS projects initially
+    loadImmsProjects();
+});
+</script>
+```
+
+---
+
+## 🧩 Step 3: Backend — .NET Controller
+
+Let’s assume your controller is `ProjectController.cs`.
+
+### 1️⃣ Get IMMS projects from IMMS API
+
+You’ll call the IMMS API (using `HttpClient`) and return the JSON to frontend.
+
+```csharp
+using System;
+using System.Collections.Generic;
+using System.Net.Http;
+using System.Threading.Tasks;
+using System.Web.Mvc;
+using Newtonsoft.Json;
+
+public class ProjectController : Controller
+{
+    // Model for IMMS project
+    public class ImmsProject
+    {
+        public string ProjectId { get; set; }
+        public string ProjectCode { get; set; }
+        public string ProjectName { get; set; }
+        public string StartDate { get; set; }
+    }
+
+    [HttpGet]
+    public async Task<ActionResult> GetImmsProjects()
+    {
+        string apiUrl = "https://imms.example.com/api/projects"; // Replace with actual IMMS API URL
+
+        using (var client = new HttpClient())
+        {
+            var response = await client.GetAsync(apiUrl);
+            if (response.IsSuccessStatusCode)
+            {
+                var json = await response.Content.ReadAsStringAsync();
+                var projects = JsonConvert.DeserializeObject<List<ImmsProject>>(json);
+                return Json(projects, JsonRequestBehavior.AllowGet);
+            }
+            else
+            {
+                return Json(new { error = "Failed to fetch IMMS data" }, JsonRequestBehavior.AllowGet);
+            }
+        }
+    }
+```
+
+---
+
+### 2️⃣ Save the linked project code
+
+```csharp
+    [HttpPost]
+    public ActionResult LinkProject(string appexsProjectId, string immsProjectCode)
+    {
+        try
+        {
+            // Example: Update your DB table (replace with actual logic)
+            using (var db = new YourDbContext())
+            {
+                var project = db.Projects.FirstOrDefault(p => p.ProjectId == appexsProjectId);
+                if (project != null)
+                {
+                    project.IMMSCode = immsProjectCode;
+                    db.SaveChanges();
+                    return Json(new { success = true });
+                }
+                else
+                {
+                    return Json(new { success = false, message = "APPEXS Project not found" });
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            return Json(new { success = false, message = ex.Message });
+        }
+    }
+}
+```
+
+---
+
+## 🧱 Step 4: Database Schema Example
+
+Make sure your **Projects table** has a column to store the IMMS code:
+
+```sql
+ALTER TABLE Projects ADD IMMSCode NVARCHAR(50);
+```
+
+---
+
+## ✅ Final Flow Recap
+
+1. Page loads → `/Project/GetImmsProjects` calls IMMS API → populates dropdown.
+2. User selects IMMS & APPEXS projects → readonly details shown.
+3. User clicks “Link” → `/Project/LinkProject` stores IMMS project code against your APPEXS project.
+
+---
+
+If you share:
+
+* 🔹 The **real IMMS API URL** or sample response
+* 🔹 Whether you’re using **MVC** or **Web Forms**
+  I can tailor this to your exact code (right method signatures + URL routing).
+
+Would you like me to adapt this for **ASP.NET Web Forms** or **MVC** specifically?
